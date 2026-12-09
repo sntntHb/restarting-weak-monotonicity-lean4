@@ -2,6 +2,7 @@
 
 [![Lean 4](https://img.shields.io/badge/Lean-4.36.0_(Init--only)-blue)](https://lean-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![unsolved-science PR #4810](https://img.shields.io/badge/unsolved--science-PR_%234810-brightgreen)](https://github.com/Okidoki9903/unsolved-science/pull/4810)
 
 Standalone pure Lean 4 (`v4.36.0`, `Init`-only, zero external imports, zero custom axioms) first-principles negative resolution of **two open decidability problems** from Friedrich Otto, *25 Years of Restarting Automata: Lots of Results and Open Problems*, ITAT 2020, CEUR Workshop Proceedings Vol. 2718, pp. 16–17 (`FORM-21099`).
 
