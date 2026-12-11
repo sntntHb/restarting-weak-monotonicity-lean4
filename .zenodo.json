@@ -1,0 +1,16 @@
+{
+  "title": "Undecidability of Weak Monotonicity for RWW- and RRWW-Automata in Lean 4",
+  "description": "Standalone pure Lean 4 (v4.36.0, Init-only, zero external imports, zero custom axioms) first-principles negative resolution of two open decidability problems from Friedrich Otto, 25 Years of Restarting Automata: Lots of Results and Open Problems, ITAT 2020, CEUR Workshop Proceedings Vol. 2718, pp. 16–17 (FORM-21099).",
+  "upload_type": "software",
+  "license": "MIT",
+  "creators": [
+    {
+      "name": "Takeyama, Keito"
+    }
+  ],
+  "keywords": [
+    "Lean 4",
+    "formal verification",
+    "mathematics"
+  ]
+}

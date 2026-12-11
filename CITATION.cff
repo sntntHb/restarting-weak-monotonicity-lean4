@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software or formalization, please cite it as below."
+title: "Undecidability of Weak Monotonicity for RWW- and RRWW-Automata in Lean 4"
+authors:
+  - family-names: Takeyama
+    given-names: Keito
+repository-code: "https://github.com/sntntHb/restarting-weak-monotonicity-lean4"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-11"

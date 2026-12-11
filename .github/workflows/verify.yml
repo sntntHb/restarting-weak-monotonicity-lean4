@@ -1,0 +1,145 @@
+name: Verify Lean 4
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Lean 4 via elan (lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o elan-init.sh
+          sh elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Show Lean toolchain
+        run: lean --version
+
+      - name: Run Lean 4 static scan, compile, and nonce-signed axiom audit
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, secrets, subprocess, sys, tempfile
+
+          lean_files = sorted(p for p in pathlib.Path(".").glob("*.lean") if p.name != "lakefile.lean")
+          if not lean_files:
+              print("No root .lean files found", file=sys.stderr)
+              sys.exit(1)
+
+          def strip_comments_and_strings(text: str) -> str:
+              out, i, n, depth = [], 0, len(text), 0
+              while i < n:
+                  two = text[i:i+2]
+                  if depth:
+                      if two == "/-": depth += 1; i += 2; continue
+                      if two == "-/": depth -= 1; i += 2; continue
+                      out.append("\n" if text[i] == "\n" else " "); i += 1; continue
+                  if two == "/-": depth = 1; i += 2; continue
+                  if two == "--":
+                      j = text.find("\n", i)
+                      i = n if j < 0 else j
+                      continue
+                  if text[i] == '"':
+                      i += 1
+                      while i < n and text[i] != '"':
+                          i += 2 if text[i] == "\\" else 1
+                      i += 1; out.append('""'); continue
+                  out.append(text[i]); i += 1
+              return "".join(out)
+
+          FORBIDDEN = [
+              r"(?<![\w.'])sorry(?![\w'])",
+              r"(?<![\w.'])admit(?![\w'])",
+              r"(?m)^[ \t]*(?:@\[[^\]]*\][ \t]*)?(?:(?:private|protected|noncomputable|unsafe|partial|scoped)[ \t]+)*axiom(?![\w'])",
+              r"(?<![\w.'])unsafe(?![\w'])",
+              r"(?<![\w.'])implemented_by(?![\w'])",
+              r"(?<![\w.'])extern(?![\w'])",
+              r"debug\.skipKernelTC",
+              r"(?m)^[ \t]*#exit(?![\w'])",
+              r"(?m)^[ \t]*prelude(?![\w'])",
+              r"(?<![\w.'])native_decide(?![\w'])",
+          ]
+
+          for src_path in lean_files:
+              print(f"=== Auditing {src_path.name} ===")
+              src = src_path.read_text(encoding="utf-8")
+              code = strip_comments_and_strings(src)
+              for rx in FORBIDDEN:
+                  if re.search(rx, code):
+                      print(f"Forbidden pattern matched in {src_path.name}: {rx}", file=sys.stderr)
+                      sys.exit(1)
+
+              for m in re.finditer(r"(?m)^[ \t]*import[ \t]+([^\n]+)", code):
+                  imp = m.group(1).strip()
+                  if imp != "Init" and not imp.startswith("Init."):
+                      print(f"Unexpected import in {src_path.name}: {imp}", file=sys.stderr)
+                      sys.exit(1)
+
+              nonce = secrets.token_hex(16)
+              audit = '''
+          import Lean
+          import ProofMod
+          open Lean Elab Command in
+          #eval show CommandElabM Unit from do
+            let env ← getEnv
+            let allowed : List Name := [``propext, ``Classical.choice, ``Quot.sound]
+            let some idx := env.getModuleIdx? `ProofMod | throwError "missing ProofMod"
+            let modData := env.header.moduleData[idx]!
+            let mut bad : Array String := #[]
+            let mut n : Nat := 0
+            for c in modData.constNames do
+              n := n + 1
+              let axs ← _root_.Lean.collectAxioms c
+              for a in axs do
+                unless allowed.contains a do
+                  bad := bad.push s!"{c} uses {a}"
+            if bad.isEmpty then
+              IO.println s!"UNSOLVED_AXIOMS_OK __NONCE__ decls={n}"
+            else
+              for b in bad do
+                IO.println s!"UNSOLVED_BAD_AXIOM __NONCE__ {b}"
+          '''.replace("__NONCE__", nonce)
+
+              with tempfile.TemporaryDirectory() as td:
+                  td_p = pathlib.Path(td)
+                  olean = td_p / "ProofMod.olean"
+                  r1 = subprocess.run(["lean", "-o", str(olean), str(src_path)], capture_output=True, text=True, check=False)
+                  if r1.stdout: print(r1.stdout)
+                  if r1.stderr: print(r1.stderr, file=sys.stderr)
+                  if r1.returncode != 0:
+                      sys.exit(r1.returncode)
+                  audit_file = td_p / "Audit.lean"
+                  audit_file.write_text(audit, encoding="utf-8")
+                  env = os.environ.copy()
+                  env["LEAN_PATH"] = str(td_p)
+                  proc = subprocess.run(["lean", str(audit_file)], capture_output=True, text=True, env=env, check=False)
+              out = (proc.stdout or "") + (proc.stderr or "")
+              print(out)
+              if proc.returncode != 0:
+                  sys.exit(proc.returncode)
+              if re.search(rf"UNSOLVED_BAD_AXIOM {nonce}", out):
+                  sys.exit(1)
+              if not re.search(rf"UNSOLVED_AXIOMS_OK {nonce} decls=(\d+)", out):
+                  print(f"Missing signed axiom audit line for {src_path.name}", file=sys.stderr)
+                  sys.exit(1)
+          PY
+
+      - name: Run independent Python verifier
+        run: |
+          python3 verify_all.py
